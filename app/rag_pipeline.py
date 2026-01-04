@@ -1,39 +1,38 @@
-from langchain_openai import ChatOpenAI
 from app.vectorstore import load_vectorstore
-from app.config import DISEASE_COLLECTION, SCHEME_COLLECTION
 
-llm = ChatOpenAI(temperature=0)
+DISEASE_COLLECTION = "disease"
+SCHEME_COLLECTION = "scheme"
 
-def retrieve_context(query, intent):
-    contexts = []
+def generate_answer(question: str, intent: str) -> str:
+    """
+    Retrieve relevant context from the vector database
+    and return a grounded response.
+    """
 
-    if intent in ["disease", "hybrid"]:
+    if intent == "disease":
+        collection = DISEASE_COLLECTION
+    elif intent == "scheme":
+        collection = SCHEME_COLLECTION
+    else:
+        # hybrid intent: search both
         disease_store = load_vectorstore(DISEASE_COLLECTION)
-        contexts += disease_store.similarity_search(query, k=4)
-
-    if intent in ["scheme", "hybrid"]:
         scheme_store = load_vectorstore(SCHEME_COLLECTION)
-        contexts += scheme_store.similarity_search(query, k=4)
 
-    return "\n".join([doc.page_content for doc in contexts])
+        disease_docs = disease_store.similarity_search(question, k=2)
+        scheme_docs = scheme_store.similarity_search(question, k=2)
 
-def generate_answer(query, intent):
-    context = retrieve_context(query, intent)
+        docs = disease_docs + scheme_docs
+        if not docs:
+            return "Sorry, I could not find relevant information for your query."
 
-    if not context:
+        context = "\n".join(doc.page_content for doc in docs)
+        return "Based on the available information:\n\n" + context
+
+    vectorstore = load_vectorstore(collection)
+    docs = vectorstore.similarity_search(question, k=3)
+
+    if not docs:
         return "Sorry, I could not find relevant information for your query."
 
-    prompt = f"""
-You are an agriculture assistant helping farmers.
-
-Context:
-{context}
-
-Question:
-{query}
-
-Provide a clear, farmer-friendly answer.
-"""
-
-    response = llm.invoke(prompt)
-    return response.content
+    context = "\n".join(doc.page_content for doc in docs)
+    return "Based on the available information:\n\n" + context
